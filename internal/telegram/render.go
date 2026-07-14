@@ -66,7 +66,7 @@ func renderPinnedList(items []domain.Item) string {
 func splitLongText(text string, limit int) []string {
 	var chunks []string
 	var current strings.Builder
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if utf8.RuneCountInString(line) > limit {
 			lineRunes := []rune(line)
 			for len(lineRunes) > limit {

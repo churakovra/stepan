@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -107,12 +108,7 @@ func (s *Service) validateText(text string) (string, error) {
 }
 
 func ValidCategory(category domain.Category) bool {
-	for _, candidate := range domain.Categories {
-		if category == candidate {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(domain.Categories, category)
 }
 
 func ParseCategory(value string) (domain.Category, bool) {

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: actions/setup-go@v6.4.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: go.sum
+      - name: Verify generated and formatted files
+        run: |
+          gofmt -w cmd internal
+          go mod tidy -diff
+          git diff --exit-code
+      - name: Test with race detector
+        run: go test -mod=vendor -race -coverprofile=coverage.out ./...
+      - name: Vet
+        run: go vet -mod=vendor ./...
+      - name: Build
+        run: go build -mod=vendor -trimpath ./cmd/stepan
+      - name: Build container
+        run: docker build --build-arg VERSION=ci --build-arg COMMIT=${{ github.sha }} .

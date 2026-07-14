@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -20,20 +21,20 @@ var migrationFiles embed.FS
 func Migrate(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
 	entries, err := fs.ReadDir(migrationFiles, "migrations")
 	if err != nil {
-		return err
+		return fmt.Errorf("read embedded migrations: %w", err)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return err
+		return fmt.Errorf("begin migration transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(823746120931)`); err != nil {
-		return err
+		return fmt.Errorf("acquire migration lock: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
-		return err
+		return fmt.Errorf("ensure migration table: %w", err)
 	}
 
 	for _, entry := range entries {
@@ -42,7 +43,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error
 		}
 		body, err := migrationFiles.ReadFile("migrations/" + entry.Name())
 		if err != nil {
-			return err
+			return fmt.Errorf("read migration %s: %w", entry.Name(), err)
 		}
 		sum := sha256.Sum256(body)
 		checksum := hex.EncodeToString(sum[:])
@@ -54,16 +55,19 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error
 			}
 			continue
 		}
-		if err != pgx.ErrNoRows {
-			return err
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("read migration state for %s: %w", entry.Name(), err)
 		}
 		if _, err = tx.Exec(ctx, string(body)); err != nil {
 			return fmt.Errorf("apply %s: %w", entry.Name(), err)
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)`, entry.Name(), checksum); err != nil {
-			return err
+			return fmt.Errorf("record migration %s: %w", entry.Name(), err)
 		}
 		logger.Info("migration applied", "migration", entry.Name())
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit migrations: %w", err)
+	}
+	return nil
 }

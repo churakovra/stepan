@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    stop_grace_period: 1m
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-stepan}
       POSTGRES_USER: ${POSTGRES_USER:-stepan}
@@ -22,15 +23,42 @@ services:
   bot:
     build: .
     restart: unless-stopped
+    init: true
+    read_only: true
+    stop_grace_period: 20s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       BOT_TOKEN: ${BOT_TOKEN:?set BOT_TOKEN in .env}
-      DATABASE_URL: postgres://${POSTGRES_USER:-stepan}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stepan}?sslmode=disable
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-stepan}
+      PGUSER: ${POSTGRES_USER:-stepan}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGSSLMODE: disable
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       TELEGRAM_WORKERS: ${TELEGRAM_WORKERS:-4}
+      DATABASE_MAX_CONNS: ${DATABASE_MAX_CONNS:-10}
+      DATABASE_MIN_CONNS: ${DATABASE_MIN_CONNS:-1}
+      QUERY_TIMEOUT: ${QUERY_TIMEOUT:-5s}
+      STARTUP_TIMEOUT: ${STARTUP_TIMEOUT:-30s}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-15s}
+      MAX_ITEM_LENGTH: ${MAX_ITEM_LENGTH:-300}
+      HEALTH_ADDR: :8080
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "/stepan", "healthcheck"]
+      interval: 15s
+      timeout: 4s
+      start_period: 10s
+      retries: 3
     logging: *default-logging
 
 volumes:
